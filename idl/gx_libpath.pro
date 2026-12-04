@@ -64,13 +64,141 @@ function gx_libpath_installed_from_dll,root_path,binary_path
   return,gx_libpath_select_so(candidates)
 end
 
+function gx_libpath_u32,hex
+  ; Build an unsigned 32-bit value from hex digits without signed overflow.
+  value=ulong(0)
+  digits='0123456789abcdef'
+  for i=0,strlen(hex)-1 do begin
+    d=strpos(digits,strlowcase(strmid(hex,i,1)))
+    if d lt 0 then return,ulong(0)
+    value=ishft(value,4)+ulong(d)
+  endfor
+  return,value
+end
+
+function gx_libpath_fnv1a,text
+  ; 32-bit FNV-1a, so a source fingerprint fits on one stamp line.
+  if n_elements(text) eq 0 then return,''
+  if size(text,/tname) ne 'STRING' then return,''
+  if text eq '' then return,''
+  octets=byte(text)
+  hash=gx_libpath_u32('811c9dc5')
+  prime=gx_libpath_u32('01000193')
+  for i=0UL,n_elements(octets)-1 do hash=(hash xor ulong(octets[i]))*prime
+  return,string(hash,format='(Z08)')
+end
+
+function gx_libpath_tree_fingerprint,root_path
+  ; Identity of a library tree that is not a git checkout.
+  patterns=['*.c','*.cc','*.cpp','*.cxx','*.h','*.hpp','*.f','*.f90','*.for',$
+            'makefile','Makefile','*.so','*.dll']
+  files=!null
+  for i=0,n_elements(patterns)-1 do begin
+    found=file_search(root_path,patterns[i],/fold)
+    good=where(found ne '',ngood)
+    if ngood gt 0 then files=[files,found[good]]
+  endfor
+  if n_elements(files) eq 0 then return,''
+  sep=path_sep()
+  keep=where(strpos(files,sep+'.git'+sep) lt 0,nkeep)
+  if nkeep eq 0 then return,''
+  files=files[keep]
+  files=files[uniq(files,sort(files))]
+  info=file_info(files)
+  rows=strarr(n_elements(files))
+  for i=0L,n_elements(files)-1 do $
+    rows[i]=files[i]+' '+string(info[i].size,format='(I0)')+' '+string(info[i].mtime,format='(F20.3)')
+  return,'tree:'+gx_libpath_fnv1a(strjoin(rows,string(10b)))
+end
+
+function gx_libpath_source_id,root_path
+  ; Git commit of the library checkout, including nested submodules.
+  ; A non-git tree falls back to a fingerprint of its build inputs.
+  status=1
+  spawn,['git','-C',root_path,'rev-parse','HEAD'],head,err,exit_status=status
+  if (status ne 0) or (n_elements(head) eq 0) then return,gx_libpath_tree_fingerprint(root_path)
+  id='git:'+strtrim(head[0],2)
+  status=1
+  spawn,['git','-C',root_path,'submodule','status','--recursive'],sub,err,exit_status=status
+  if (status eq 0) and (n_elements(sub) gt 0) then id=id+';'+strjoin(strtrim(sub,2),';')
+  return,id
+end
+
+function gx_libpath_stamp_path,binary_path,root
+  return,filepath(root+'.gxsrc',root=binary_path)
+end
+
+function gx_libpath_read_stamp,binary_path,root
+  stamp=gx_libpath_stamp_path(binary_path,root)
+  if ~file_test(stamp) then return,''
+  line=''
+  openr,lun,stamp,/get_lun
+  readf,lun,line,format='(A)'
+  free_lun,lun
+  return,strtrim(line,2)
+end
+
+pro gx_libpath_write_stamp,binary_path,root,source_id
+  if ~file_test(binary_path) then return
+  openw,lun,gx_libpath_stamp_path(binary_path,root),/get_lun
+  printf,lun,source_id
+  free_lun,lun
+end
+
+function gx_libpath_needs_refresh,binary_path,root,source_id,reason
+  ; 1 when the cached library was produced from a different submodule checkout.
+  reason=''
+  if source_id eq '' then return,0
+  recorded=gx_libpath_read_stamp(binary_path,root)
+  if recorded eq source_id then return,0
+  if recorded eq '' then $
+    reason='has no record of the submodule version that produced it' $
+  else $
+    reason='was built from a different submodule version'
+  return,1
+end
+
+function gx_libpath_reuse,path,binary_path,root,source_id,update=update,stale=stale
+  ; 1 when path can be returned as the current library.
+  ; stale is 1 when path exists but was produced from another submodule version.
+  stale=0
+  if ~file_test(path) then return,0
+  if keyword_set(update) then return,0
+  reason=''
+  if gx_libpath_needs_refresh(binary_path,root,source_id,reason) then begin
+    stale=1
+    message,'the '+root+' library in '+binary_path+' '+reason+' and will be rebuilt.',/info
+    return,0
+  endif
+  return,1
+end
+
+function gx_libpath_finish,lib_path,binary_path,root,source_id
+  if n_elements(lib_path) eq 0 then return,!null
+  if size(lib_path,/tname) eq 'UNDEFINED' then return,!null
+  if lib_path[0] eq '' then return,!null
+  if ~file_test(lib_path[0]) then return,!null
+  gx_libpath_write_stamp,binary_path,root,source_id
+  return,lib_path
+end
+
+function gx_libpath_keep,lib_path,previous,binary_path,root,source_id
+  ; Return a library from this attempt, or the previous cached file if the
+  ; rebuild failed. The stamp is written either way so a failed build is not
+  ; repeated on every later call; /update tries again.
+  kept=gx_libpath_finish(lib_path,binary_path,root,source_id)
+  if n_elements(kept) gt 0 then return,kept
+  if ~file_test(previous) then return,!null
+  message,'the previous '+root+' library in '+binary_path+' is still in use.',/info
+  return,gx_libpath_finish(previous,binary_path,root,source_id)
+end
+
 function gx_libpath,root,update=update,unix=unix
-  ;Returns the precompiled WinOS name*.dll
-  ;returns the path to name*.so library on Unix if found under ~/gx_binaries,
-  ;or builds it when missing or /update is requested.
-  ;A .so already in ~/gx_binaries is reused unless /update is set. Its name
-  ;comes from a .so in the distribution, or from a shipped .dll when no .so
-  ;is distributed.
+  ;Returns the precompiled WinOS name*.dll from the library distribution.
+  ;On Unix, returns name*.so under ~/gx_binaries. A cached library is rebuilt
+  ;when it is missing, /update is set, or the submodule checkout that produced
+  ;it has changed. Its name comes from a .so in the distribution, or from a
+  ;shipped .dll when no .so is distributed.
   if n_elements(root) eq 0 then return,!null
   root_path=(file_search(getenv('gxpath'),root))[0]
   if ~file_test(root_path) then begin
@@ -86,27 +214,40 @@ function gx_libpath,root,update=update,unix=unix
     binary_path=filepath('gx_binaries',root=tmpdir)
     log=filepath(root+'.log',root=binary_path)
     if ~file_test(binary_path) then file_mkdir,binary_path
+    source_id=gx_libpath_source_id(root_path)
     source_lib=gx_libpath_select_so(file_search(root_path,'*.so',/fold))
     libname=''
+    lib_path=''
     if file_test(source_lib) then begin
       libname=file_basename(source_lib)
       lib_path=filepath(libname,root=binary_path)
-      if file_test(lib_path) and ~keyword_set(update) then return,lib_path
-      file_copy,source_lib,binary_path,/overwrite,/force
     endif
-    if ~keyword_set(update) then begin
+    installed=gx_libpath_installed_from_dll(root_path,binary_path)
+    previous=''
+    if file_test(installed) then previous=installed
+    if file_test(lib_path) then previous=lib_path
+    stale_so=0
+    stale_dll=0
+    if gx_libpath_reuse(lib_path,binary_path,root,source_id,update=update,stale=stale_so) then return,lib_path
+    if (installed ne lib_path) and gx_libpath_reuse(installed,binary_path,root,source_id,update=update,stale=stale_dll) then return,installed
+    stale=stale_so or stale_dll
+    if file_test(source_lib) then file_copy,source_lib,binary_path,/overwrite,/force
+    ; A shipped library copied on this call is the distribution for this
+    ; checkout. An already cached library whose stamp does not match is rebuilt.
+    if ~keyword_set(update) and ~stale then begin
       installed=gx_libpath_installed_from_dll(root_path,binary_path)
-      if file_test(installed) then return,installed
+      if file_test(installed) then return,gx_libpath_finish(installed,binary_path,root,source_id)
     endif
     makefile=gx_libpath_select_makefile(root_path)
     if ~file_test(makefile) then begin
       if libname ne '' then lib_path=filepath(libname,root=binary_path)
       if file_test(lib_path) then begin
         message,'warning: no makefile found! The distribution library was copyed instead to '+binary_path,/info
-        return,lib_path
+        return,gx_libpath_finish(lib_path,binary_path,root,source_id)
       endif else begin
-        message,'fatal error: no distributed library or makefile found, no valid library path to be returned!',/info
-        return,!null
+        if ~file_test(previous) then $
+          message,'fatal error: no distributed library or makefile found, no valid library path to be returned!',/info
+        return,gx_libpath_keep('',previous,binary_path,root,source_id)
       endelse
     endif
     make_root=filepath(file_basename(root_path),root=tmpdir)
@@ -134,9 +275,9 @@ function gx_libpath,root,update=update,unix=unix
       message,'fatal error: makefile disappeared after copy to '+make_root,/info
       if fallback_libname ne '' then begin
         lib_path=filepath(fallback_libname,root=binary_path)
-        return,(file_test(lib_path) ? lib_path : !null)
+        return,gx_libpath_keep(lib_path,previous,binary_path,root,source_id)
       endif
-      return,!null
+      return,gx_libpath_keep('',previous,binary_path,root,source_id)
     endif
     message,'using makefile: '+makefile,/info
     cd,file_dirname(makefile),current=cdr
@@ -154,11 +295,13 @@ function gx_libpath,root,update=update,unix=unix
         message,fallback_libname+' could not be built on this system! The distribution library was copied instead to '+binary_path,/info
         lib_path=filepath(fallback_libname,root=binary_path)
       endif else begin
-        message,'fatal error: distributed library or makefile missing, no valid library path to be returned!',/info
         lib_path=''
+        if ~file_test(previous) then $
+          message,'fatal error: distributed library or makefile missing, no valid library path to be returned!',/info
       endelse
     endelse
     if file_test(make_root) then spawn,('rm -r '+make_root)
+    return,gx_libpath_keep(lib_path,previous,binary_path,root,source_id)
   endelse
   return,(file_test(lib_path[0]) ? lib_path : !null)
 end
