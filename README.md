@@ -61,7 +61,7 @@ git submodule update --init --recursive
 
 `git pull` alone updates GX Simulator source but does not refresh submodule checkouts. The `git submodule update --init --recursive` step (still **without** `--remote`) moves each library to the commits the newly pulled GX Simulator release recorded.
 
-On Linux/Mac, compiled libraries are kept in `~/gx_binaries`. The next call to `gx_libpath` rebuilds a cached library when the submodule checkout that produced it has changed, including a nested submodule such as AMaFiL inside `external/nlfff`. A library left from an older GX Simulator version has no version record and is rebuilt once. Uncommitted edits inside a library tree are not detected; pass `/update` after changing sources by hand:
+On Linux/Mac, compiled libraries are kept in `~/gx_binaries`. The next call to `gx_libpath` rebuilds a cached library when the submodule checkout that produced it has changed, including a nested submodule such as AMaFiL inside `external/nlfff`. A library left from an older GX Simulator version has no version record and is rebuilt once. If that rebuild fails, the previous library stays in use. Uncommitted edits inside a library tree are not detected; pass `/update` after changing sources by hand:
 
 ```idl
 print, gx_libpath('nlfff', /update)

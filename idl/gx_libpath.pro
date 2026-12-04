@@ -115,11 +115,11 @@ function gx_libpath_source_id,root_path
   ; Git commit of the library checkout, including nested submodules.
   ; A non-git tree falls back to a fingerprint of its build inputs.
   status=1
-  spawn,['git','-C',root_path,'rev-parse','HEAD'],head,err,exit_status=status
+  spawn,['git','-C',root_path,'rev-parse','HEAD'],head,err,exit_status=status,/noshell
   if (status ne 0) or (n_elements(head) eq 0) then return,gx_libpath_tree_fingerprint(root_path)
   id='git:'+strtrim(head[0],2)
   status=1
-  spawn,['git','-C',root_path,'submodule','status','--recursive'],sub,err,exit_status=status
+  spawn,['git','-C',root_path,'submodule','status','--recursive'],sub,err,exit_status=status,/noshell
   if (status eq 0) and (n_elements(sub) gt 0) then id=id+';'+strjoin(strtrim(sub,2),';')
   return,id
 end
@@ -182,6 +182,20 @@ function gx_libpath_finish,lib_path,binary_path,root,source_id
   return,lib_path
 end
 
+function gx_libpath_install_fallback,stage,fallback_libname,binary_path,previous
+  ; Copy a staged distribution library into the cache only when no previous
+  ; build is available. A failed rebuild keeps the previous file.
+  if file_test(previous) then return,''
+  if (n_elements(stage) eq 0) or (stage eq '') or ~file_test(stage) then return,''
+  if (n_elements(fallback_libname) eq 0) or (fallback_libname eq '') then return,''
+  staged=filepath(fallback_libname,root=stage)
+  if ~file_test(staged) then return,''
+  file_copy,staged,binary_path,/overwrite
+  lib_path=filepath(fallback_libname,root=binary_path)
+  if ~file_test(lib_path) then return,''
+  return,lib_path
+end
+
 function gx_libpath_keep,lib_path,previous,binary_path,root,source_id
   ; Return a library from this attempt, or the previous cached file if the
   ; rebuild failed. The stamp is written either way so a failed build is not
@@ -197,8 +211,9 @@ function gx_libpath,root,update=update,unix=unix
   ;Returns the precompiled WinOS name*.dll from the library distribution.
   ;On Unix, returns name*.so under ~/gx_binaries. A cached library is rebuilt
   ;when it is missing, /update is set, or the submodule checkout that produced
-  ;it has changed. Its name comes from a .so in the distribution, or from a
-  ;shipped .dll when no .so is distributed.
+  ;it has changed. A failed rebuild leaves that cached library in place. Its
+  ;name comes from a .so in the distribution, or from a shipped .dll when no
+  ;.so is distributed.
   if n_elements(root) eq 0 then return,!null
   root_path=(file_search(getenv('gxpath'),root))[0]
   if ~file_test(root_path) then begin
@@ -231,15 +246,20 @@ function gx_libpath,root,update=update,unix=unix
     if gx_libpath_reuse(lib_path,binary_path,root,source_id,update=update,stale=stale_so) then return,lib_path
     if (installed ne lib_path) and gx_libpath_reuse(installed,binary_path,root,source_id,update=update,stale=stale_dll) then return,installed
     stale=stale_so or stale_dll
-    if file_test(source_lib) then file_copy,source_lib,binary_path,/overwrite,/force
-    ; A shipped library copied on this call is the distribution for this
-    ; checkout. An already cached library whose stamp does not match is rebuilt.
+    ; Install a shipped library without compiling only when the cache is not
+    ; being refreshed. A refresh must leave the working build untouched until
+    ; make succeeds.
     if ~keyword_set(update) and ~stale then begin
+      if file_test(source_lib) and ~file_test(lib_path) then $
+        file_copy,source_lib,binary_path,/overwrite,/force
       installed=gx_libpath_installed_from_dll(root_path,binary_path)
       if file_test(installed) then return,gx_libpath_finish(installed,binary_path,root,source_id)
     endif
     makefile=gx_libpath_select_makefile(root_path)
     if ~file_test(makefile) then begin
+      ; Nothing to compile. The shipped library is the update.
+      if file_test(source_lib) then $
+        file_copy,source_lib,binary_path,/overwrite,/force
       if libname ne '' then lib_path=filepath(libname,root=binary_path)
       if file_test(lib_path) then begin
         message,'warning: no makefile found! The distribution library was copyed instead to '+binary_path,/info
@@ -254,30 +274,32 @@ function gx_libpath,root,update=update,unix=unix
     if file_test(make_root) then spawn,('rm -r '+make_root)
     message,'copying "'+root_path +'" to "'+make_root+'"',/info
     file_copy,root_path,tmpdir,/overwrite,/force,/recursive
-    ; Relocate all distributed .so files out of the build tree so a failed
-    ; make cannot be mistaken for a successful rebuild.
+    ; Move shipped .so files out of the build tree so a failed make cannot be
+    ; mistaken for a successful rebuild. Stage them beside the cache, not in
+    ; it, so a failed rebuild still returns the previous library.
     dist_libs=file_search(make_root,'*.so',/fold)
     dist_good=where(dist_libs ne '',ndist)
     fallback_libname=libname
+    stage=''
     if ndist gt 0 then begin
       dist_libs=dist_libs[dist_good]
       preferred=gx_libpath_select_so(dist_libs)
       if file_test(preferred) then fallback_libname=file_basename(preferred)
+      stage=filepath(root+'.gxdist',root=binary_path)
+      if file_test(stage) then file_delete,stage,/recursive,/allow_nonexistent,/quiet
+      file_mkdir,stage
       for i=0L,n_elements(dist_libs)-1 do begin
         if file_test(dist_libs[i]) then $
-          file_move,dist_libs[i],binary_path,/overwrite
+          file_move,dist_libs[i],stage,/overwrite
       endfor
-      if fallback_libname eq '' and file_test(preferred) then $
-        fallback_libname=file_basename(preferred)
     endif
     makefile=gx_libpath_select_makefile(make_root)
     if ~file_test(makefile) then begin
       message,'fatal error: makefile disappeared after copy to '+make_root,/info
-      if fallback_libname ne '' then begin
-        lib_path=filepath(fallback_libname,root=binary_path)
-        return,gx_libpath_keep(lib_path,previous,binary_path,root,source_id)
-      endif
-      return,gx_libpath_keep('',previous,binary_path,root,source_id)
+      lib_path=gx_libpath_install_fallback(stage,fallback_libname,binary_path,previous)
+      if file_test(stage) then file_delete,stage,/recursive,/allow_nonexistent,/quiet
+      if file_test(make_root) then spawn,('rm -r '+make_root)
+      return,gx_libpath_keep(lib_path,previous,binary_path,root,source_id)
     endif
     message,'using makefile: '+makefile,/info
     cd,file_dirname(makefile),current=cdr
@@ -291,15 +313,13 @@ function gx_libpath,root,update=update,unix=unix
       lib_path=filepath(libname,root=binary_path)
       message,libname+' succesfully built and copied to '+binary_path,/info
     endif else begin
-      if fallback_libname ne '' then begin
+      lib_path=gx_libpath_install_fallback(stage,fallback_libname,binary_path,previous)
+      if (lib_path ne '') and file_test(lib_path) then $
         message,fallback_libname+' could not be built on this system! The distribution library was copied instead to '+binary_path,/info
-        lib_path=filepath(fallback_libname,root=binary_path)
-      endif else begin
-        lib_path=''
-        if ~file_test(previous) then $
-          message,'fatal error: distributed library or makefile missing, no valid library path to be returned!',/info
-      endelse
+      if (lib_path eq '') and ~file_test(previous) then $
+        message,'fatal error: distributed library or makefile missing, no valid library path to be returned!',/info
     endelse
+    if file_test(stage) then file_delete,stage,/recursive,/allow_nonexistent,/quiet
     if file_test(make_root) then spawn,('rm -r '+make_root)
     return,gx_libpath_keep(lib_path,previous,binary_path,root,source_id)
   endelse
