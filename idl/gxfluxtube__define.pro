@@ -440,8 +440,11 @@ PRO gxFluxTube::SelectThermalModel,usedem=usedem
 
     self.base->GetVertexAttributeData,'Q0',q0
     if n_elements(q0) eq 0 then begin
-      result=execute('q0='+q0_formula)
-      self.base->SetVertexAttributeData,'Q0',q0
+      volume->GetVertexAttributeData,'length2start',l1raw
+      if gx_heating_bind_l1(q0_formula,l1raw,idx,n_idx,closed,vol,L1) then begin
+        result=execute('q0='+q0_formula)
+        self.base->SetVertexAttributeData,'Q0',q0
+      endif else void=dialog_message('Heating formula uses L1, but this model has no length-to-start data.',/error)
     endif
 
     self.base->GetVertexAttributeData,'q_formula',q_formula
@@ -453,8 +456,11 @@ PRO gxFluxTube::SelectThermalModel,usedem=usedem
 
     self.base->GetVertexAttributeData,'Q',q
     if n_elements(q0) eq 0 then begin
-      result=execute('q='+q_formula)
-      self.base->SetVertexAttributeData,'Q',q
+      volume->GetVertexAttributeData,'length2start',l1raw
+      if gx_heating_bind_l1(q_formula,l1raw,idx,n_idx,closed,vol,L1) then begin
+        result=execute('q='+q_formula)
+        self.base->SetVertexAttributeData,'Q',q
+      endif else void=dialog_message('Heating formula uses L1, but this model has no length-to-start data.',/error)
     endif
 
     wbase=widget_base(wThermalTab,UNAME =prefix+ 'DEM',/column)

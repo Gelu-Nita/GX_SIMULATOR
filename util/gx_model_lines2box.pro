@@ -11,6 +11,8 @@ pro gx_model_lines2box,model,box,destroy_model=destroy_bodel
   volume->GetVertexAttributeData,'idx',idx
   volume->GetVertexAttributeData,'obmed',obmed
   volume->GetVertexAttributeData,'olength',olength
+  volume->GetVertexAttributeData,'length2start',length2start
+  volume->GetVertexAttributeData,'olength2start',olength2start
   volume->GetVertexAttributeData,'oalpha',oalpha
   volume->GetVertexAttributeData,'ocurlb',ocurlb
   volume->GetVertexAttributeData,'ofoot1',ofoot1
@@ -29,6 +31,8 @@ pro gx_model_lines2box,model,box,destroy_model=destroy_bodel
   if n_elements(oidx) ne 0 then box=add_tag(box,oidx,'oidx',/no_copy,/duplicate)
   if n_elements(obmed) ne 0 then box=add_tag(box,obmed,'obmed',/no_copy,/duplicate)
   if n_elements(olength) ne 0 then box=add_tag(box,olength,'olength',/no_copy,/duplicate)
+  if n_elements(length2start) ne 0 then box=add_tag(box,length2start,'length2start',/no_copy,/duplicate)
+  if n_elements(olength2start) ne 0 then box=add_tag(box,olength2start,'olength2start',/no_copy,/duplicate)
   if n_elements(ofoot1) ne 0 then box=add_tag(box,ofoot1,'ofoot1',/no_copy,/duplicate)
   if n_elements(ofoot2) ne 0 then box=add_tag(box,ofoot2,'ofoot2',/no_copy,/duplicate)
   bx=box.bx

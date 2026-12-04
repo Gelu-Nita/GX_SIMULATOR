@@ -1,4 +1,4 @@
-pro gx_addlines2box, box,tr_height_km, status=status, physLength=physLength, avField=avField, startIdx=startIdx, endIdx=endIdx,lib_path=lib_path,elapsed_time=elapsed_time,_extra = _extra
+pro gx_addlines2box, box,tr_height_km, status=status, physLength=physLength, physLToStart=physLToStart, avField=avField, startIdx=startIdx, endIdx=endIdx,lib_path=lib_path,elapsed_time=elapsed_time,_extra = _extra
   t0=systime(/seconds)
   if tag_exist(box,'bx') then begin
     dim=size(box.bx,/dim)
@@ -18,20 +18,28 @@ pro gx_addlines2box, box,tr_height_km, status=status, physLength=physLength, avF
   default,tr_height_km,1000
   chromo_level=tr_height_km
   if n_elements(lib_path) eq 0 then lib_path=gx_libpath('nlfff')
-  rc=gx_box_calculate_lines(lib_path, box, status=status, physLength=physLength, avField=avField, startIdx=startIdx, endIdx=endIdx,chromo_level=chromo_level,_extra = _extra) 
+  ; physLToStart is the distance from the line start to each voxel. It describes
+  ; that voxel only when the line was traced through the voxel center
+  ; (reduce_passed=0, also selected by /center_vox).
+  rc=gx_box_calculate_lines(lib_path, box, status=status, physLength=physLength, physLToStart=physLToStart, avField=avField, startIdx=startIdx, endIdx=endIdx,chromo_level=chromo_level,_extra = _extra) 
   elapsed_time=systime(/seconds)-t0
   message,strcompress(string(elapsed_time,format="('Field line computation performed using DLL implementation in ',g0,' seconds')")),/info
-  status=reform(status,size(box.bx,/dim))
-  startidx=reform(startidx,size(box.bx,/dim))
-  endidx=reform(endidx,size(box.bx,/dim))
-  avField=reform(avField,size(box.bx,/dim))
-  physLength=reform(physLength,size(box.bx,/dim))
+  dim=size(box.bx,/dim)
+  status=reform(status,dim)
+  startidx=reform(startidx,dim)
+  endidx=reform(endidx,dim)
+  avField=reform(avField,dim)
+  physLength=reform(physLength,dim)
   gx_sortlines,status,startidx,endidx
   box=rep_tag_value(box,status,'status',/no_copy,/duplicate)
   box=rep_tag_value(box,startidx,'startidx',/no_copy,/duplicate)
   box=rep_tag_value(box,endidx,'endidx',/no_copy,/duplicate)
   box=rep_tag_value(box,avField,'avField',/no_copy,/duplicate)
   box=rep_tag_value(box,physLength,'physLength',/no_copy,/duplicate)
+  if (size(physLength))[0] eq 3 and n_elements(physLToStart) eq n_elements(physLength) then begin
+    physLToStart=reform(physLToStart,dim)
+    box=rep_tag_value(box,physLToStart,'physLToStart',/no_copy,/duplicate)
+  endif else if tag_exist(box,'physLToStart') then box=rem_tag(box,'physLToStart')
 ;  idx=where((status and 4L) eq 4L)
 ;  oidx=where((status and 16L) eq 16L)
 ;  bmed=avField[idx]

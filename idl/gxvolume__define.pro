@@ -387,6 +387,17 @@ function gxVolume::SetQ,q_formula,quiet=quiet
   if short_count gt 0 then L[short_idx]=0
   ;!!!!!!!!!!!!!!!!!!
   l=gx_rsun()*l/2
+  if gx_formula_uses_l1(q_formula) then begin
+    self->GetVertexAttributeData,'length2start',L1
+    if n_elements(L1) ne n_elements(L) then begin
+      if ~keyword_set(quiet) then answ=dialog_message(/error,'L1 is not available for this model. Length-to-start is stored only when field lines were computed with the current library. The formula was not changed.')
+      q_formula=undo
+      result=execute('newQ='+q_formula)
+      goto,skip
+    endif
+    ; L is the loop half-length in cm. L1 is the distance from the line start, in cm.
+    L1=gx_rsun()*L1
+  endif
   result=execute('newQ='+q_formula)
   if result eq  0 then begin
     if ~keyword_set(quiet) then answ= dialog_message(/error, 'Q formula error: '+!ERROR_STATE.MSG+' . Requested change undone!' )
@@ -433,6 +444,16 @@ function gxVolume::SetQ0,q0_formula,q_formula=q_formula,quiet=quiet
   curlb=(self->GetVertexData('curlb'))[idx]  
 
   l=gx_rsun()*l/2
+  if gx_formula_uses_l1(q0_formula) then begin
+    self->GetVertexAttributeData,'length2start',L1
+    if n_elements(L1) ne n_elements(L) then begin
+      if ~keyword_set(quiet) then answ=dialog_message(/INFO,['L1 is not available for this model. Length-to-start is stored only when field lines were computed with the current library.','Rolling the Q0 formula back to: ',undo])
+      q0_formula=undo
+      result=execute('q0='+q0_formula)
+      goto,skip
+    endif
+    L1=gx_rsun()*L1
+  endif
   result=execute('q0='+q0_formula)
   if result eq  0 then begin
     if ~keyword_set(quiet) then answ= dialog_message(/INFO, ['Q0 formula error: '+!ERROR_STATE.MSG,'Rolling it back to: ',undo])
@@ -1465,15 +1486,30 @@ pro gxVolume::GetVertexAttributeData,name,value,shader=shader
   ;check special cases for backward compatibility
   if ptr_valid(self.rom) then begin
     if tag_exist(*self.rom,'status') and tag_exist(*self.rom,'physLength') and tag_exist(*self.rom,'avField')then begin
+      lname=strlowcase(name)
       if ptr_valid(self.ram) then if tag_exist(*self.ram,'idx') then begin 
-      case strlowcase(name) of
+      case lname of
         'length':value=(*self.rom).physLength[(*self.ram).idx]
+        'length2start': if tag_exist(*self.rom,'physLToStart') then if gx_l1_is_cube((*self.rom).physLToStart) then value=(*self.rom).physLToStart[(*self.ram).idx]
         'bmed':value=(*self.rom).avField[(*self.ram).idx]
         'foot1':value=(*self.rom).startidx[(*self.ram).idx]
         'foot2':value=(*self.rom).endidx[(*self.ram).idx]
         else:
       endcase
       if n_elements(value) ne 0 then return
+      endif
+      oidx=where(((*self.rom).status and 16L) eq 16L and ((*self.rom).status and 4L) ne 4L,nopen)
+      if nopen gt 0 then begin
+        case lname of
+          'oidx':value=oidx
+          'olength':value=(*self.rom).physLength[oidx]
+          'obmed':value=(*self.rom).avField[oidx]
+          'ofoot1':value=(*self.rom).startidx[oidx]
+          'ofoot2':value=(*self.rom).endidx[oidx]
+          'olength2start': if tag_exist(*self.rom,'physLToStart') then if gx_l1_is_cube((*self.rom).physLToStart) then value=(*self.rom).physLToStart[oidx]
+          else:
+        endcase
+        if n_elements(value) ne 0 then return
       endif
     endif
   end  

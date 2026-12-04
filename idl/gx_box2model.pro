@@ -179,9 +179,19 @@ if tag_exist(box,'idx') and $
   endif
   volume->Add2ROM,status=status,physLength=physLength,avField=avField,startidx=startidx,endidx=endidx,$
     q0_coeff=[0.1e-3,1e2,1e9,0,0],q0_formula='q[0]',q_formula='q0*(B/q[1])/(L/q[2])'
+  has_l1=tag_exist(box,'length2start')
+  if has_l1 then has_l1=gx_l1_is_vector(box.length2start,n_elements(box.length))
+  has_ol1=tag_exist(box,'olength2start')
+  if has_ol1 then has_ol1=gx_l1_is_vector(box.olength2start,n_elements(box.olength))
+  if has_l1 or has_ol1 then begin
+    physLToStart=dblarr(sx,sy,sz)
+    if has_l1 then physLToStart[box.idx]=box.length2start
+    if has_ol1 and n_elements(oidx) gt 0 then physLToStart[oidx]=box.olength2start[good]
+    volume->Add2ROM,physLToStart=physLToStart
+  endif
 endif  
 
-tags2remove=[tags2remove,'length','bmed','foot1','foot2','oidx','olength','obmed','ofoot1','ofoot2']
+tags2remove=[tags2remove,'length','bmed','foot1','foot2','oidx','olength','obmed','ofoot1','ofoot2','length2start','olength2start']
 
 if  ~(tag_exist(box,'idx') and $
     tag_exist(box,'N') and $
