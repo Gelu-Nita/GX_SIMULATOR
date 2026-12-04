@@ -61,12 +61,14 @@ git submodule update --init --recursive
 
 `git pull` alone updates GX Simulator source but does not refresh submodule checkouts. The `git submodule update --init --recursive` step (still **without** `--remote`) moves each library to the commits the newly pulled GX Simulator release recorded.
 
-On Linux/Mac, an older compiled library in `~/gx_binaries` is reused until you rebuild it. After a library submodule change, either delete the stale `*.so` under `~/gx_binaries` or request a rebuild, for example:
+On Linux/Mac, compiled libraries are kept in `~/gx_binaries`. The next call to `gx_libpath` rebuilds a cached library when the submodule checkout that produced it has changed, including a nested submodule such as AMaFiL inside `external/nlfff`. A library left from an older GX Simulator version has no version record and is rebuilt once. Uncommitted edits inside a library tree are not detected; pass `/update` after changing sources by hand:
 
 ```idl
 print, gx_libpath('nlfff', /update)
 print, gx_libpath('grid', /update)
 ```
+
+Windows loads the distributed DLL from the submodule tree, so a submodule update replaces that file directly. Restart the IDL session if it has already loaded the library.
 
 #### Advanced: track live upstream submodule tips (unvetted)
 
@@ -144,10 +146,10 @@ brew install libomp
 ```idl
 setenv,'CPATH=/opt/homebrew/opt/libomp/include/'
 ```
-- [ ] if already existent, remove the previous version of RenderIrregular.so 
-  
-```bash 
-rm /Users/#your name#/gx_binaries/RenderIrregular.so
+- [ ] a previous `RenderIrregular.so` in `~/gx_binaries` is rebuilt automatically when the `grid` submodule checkout changes. To force that rebuild:
+
+```idl
+print, gx_libpath('grid', /update)
 ```
 - [ ] start an IDL session
 
