@@ -207,6 +207,19 @@ function gx_libpath_keep,lib_path,previous,binary_path,root,source_id
   return,gx_libpath_finish(previous,binary_path,root,source_id)
 end
 
+pro gx_libpath_drop_objects,make_root
+  ; Object files copied with the checkout are absent from the source id.
+  ; make keeps an object that is newer than its .cpp, so a header-only
+  ; update would be linked into the library the stamp then records as current.
+  objs=file_search(make_root,'*.o')
+  if n_elements(objs) eq 0 then return
+  if size(objs,/tname) ne 'STRING' then return
+  good=where(objs ne '',nobj)
+  if nobj eq 0 then return
+  file_delete,objs[good],/allow_nonexistent,/quiet
+  message,'removing '+strtrim(nobj,2)+' copied object file'+(nobj gt 1?'s':'')+' before make.',/info
+end
+
 function gx_libpath,root,update=update,unix=unix
   ;Returns the precompiled WinOS name*.dll from the library distribution.
   ;On Unix, returns name*.so under ~/gx_binaries. A cached library is rebuilt
@@ -302,6 +315,7 @@ function gx_libpath,root,update=update,unix=unix
       return,gx_libpath_keep(lib_path,previous,binary_path,root,source_id)
     endif
     message,'using makefile: '+makefile,/info
+    gx_libpath_drop_objects,make_root
     cd,file_dirname(makefile),current=cdr
     ; Capture stdout and stderr for diagnosis.
     spawn,'make > "'+log+'" 2>&1'

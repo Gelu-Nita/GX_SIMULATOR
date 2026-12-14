@@ -180,6 +180,12 @@ gx_simulator, /version
 print, gx_version()
 ```
 
+## EBTEL heating formulas
+
+Symbol conventions for the `q0` and `Q` expressions, including the half-length `L`, `L1`, `tilt`, `gamma`, and `Bv`: [doc/ebtel_heating_formulas.md](doc/ebtel_heating_formulas.md).
+
+The footpoint class table, the seeds, and the `mask` symbol: [doc/selective_heating.md](doc/selective_heating.md).
+
 ## CHMP EBTEL heating-parameter search
 
 Interactive GUI: `gx_chmp`. Batch API: `gx_search4bestq`.

@@ -191,156 +191,46 @@ if keyword_set(use_idl)  then begin
 END
 
 
-pro gxModel::ComputeCoronalModel,compute_lines=compute_lines,zstop=zstop,closed=closed,tr_height=tr_height,center_vox=center_vox
+pro gxModel::ComputeCoronalModel,compute_lines=compute_lines,zstop=zstop,closed=closed,tr_height=tr_height,center_vox=center_vox,_extra=_extra
   self.volume->GetVertexAttributeData,'bmed',bmed
-  if keyword_set(compute_lines) or n_elements(bmed) eq 0 then begin
-    ;compute global alpha
-    self.volume->GetVertexAttributeData,'Bx',Bx
-    self.volume->GetVertexAttributeData,'By',By
-    self.volume->GetVertexAttributeData,'Bz',Bz
-    scale=self->GetScale()
-    dx=scale.YCOORD_CONV[1]
-    dy=scale.YCOORD_CONV[1]
-    dz=scale.ZCOORD_CONV[1]
-    if n_elements(tr_height) eq 0 then tr_height=gx_tr_height()
-    tr_height=tr_height/dz
-    du=max([dx,dy,dz])
-    curl,bx,by,bz,cx,cy,cz,order=3, dx=dx/du, dy=dy/du, dz=dz/du
-    global_alpha=(bx*cx+by*cy+bz*cz)/(bx*bx+by*by+bz*bz)/(du*gx_rsun())
-    global_curlb=sqrt(cx*cx+cy*cy+cz*cz)/(du*gx_rsun())
-    ;end global alpha computation
-    default,MAX_STEPSIZE,1/self.subgridpts
-    default,MAX_ITERATIONS,self.STEPS
-    t0=systime(/s)
-    size=self.size
-    nx=size[1]
-    ny=size[2]
-    nz=size[3]
-    bmed=fltarr(nx,ny,nz)
-    length=bmed
-    alpha=bmed
-    curlb=bmed
-    foot1=lonarr(nx,ny,nz)
-    foot2=lonarr(nx,ny,nz)
-    closed=bytarr(nx,ny,nz)
-    hit=closed
-
-    obmed=fltarr(nx,ny,nz)
-    olength=bmed
-    oalpha=bmed
-    ocurlb=bmed
-    ofoot1=lonarr(nx,ny,nz)
-    ofoot2=lonarr(nx,ny,nz)
-    open=bytarr(nx,ny,nz)
-
-    sz=self->Size()
-    self->getproperty,zcoord_conv=zcoord_conv
-    dz=zcoord_conv[1]
-    z=-1
-    bcube=fltarr(3,nx,ny,nz)
-    bcube[0,*,*,*]=temporary(Bx)
-    bcube[1,*,*,*]=temporary(By)
-    bcube[2,*,*,*]=temporary(Bz)
-    inverse_bcube=-bcube
-    if keyword_set(center_vox) and ~keyword_set(zstop) then zstop=nz-1
-    if keyword_set(zstop) then zmax=zstop else zmax=0
-    repeat begin
-      z+=1
-      print,systime(/s)-t0,z,'/', zmax,$
-        '  %hit: ',100*double(n_elements(where(hit)))/n_elements((hit)),$
-        '  %closed: ',100*double(n_elements(where(closed)))/n_elements((hit))
-      for x=0,nx-1 do begin
-        for y=0, ny-1 do begin
-          if closed[x,y,z] eq 1 then begin
-            goto, skip
-          end
-          seed=[x,y,z]
-          seed_normal=norm(seed) gt 0 ? seed/norm(seed):[0,0,1]
-          PARTICLE_TRACE, bcube, seed, Verts_up, Conn_up, $
-           max_stepsize=max_stepsize, max_iterations=max_iterations,seed_normal=seed_normal,anisotropy=dr,_extra=_extra
-          size_up=size(verts_up)
-          up=size_up[0] eq 1?0:1
-          PARTICLE_TRACE, inverse_bcube, seed, Verts_down, Conn_down, $
-           max_stepsize=max_stepsize, max_iterations=max_iterations,seed_normal=-seed_normal,anisotropy=dr,_extra=_extra
-          size_down=size(verts_down)
-          down=size_down[0] eq 1?0:1
-          case down+ishft(up,1) of
-            1: data=verts_down
-            2: data=verts_up
-            3: data=[[size_down[2] eq 2?verts_down[*,1:*]:reverse(verts_down[*,1:*],2)],[verts_up]]
-            else:data=reform([-1,-1,-1],3,1)
-          endcase
-          if keyword_set(center_vox) then begin
-            xx=x
-            yy=y
-            zz=z
-          endif else begin
-            xx=data[0,*]
-            yy=data[1,*]
-            zz=data[2,*]
-          endelse
-          closed_line=0
-          bm=0
-          lm=0
-          sz=size(data)
-          npts=sz[2]
-          f1=data[0,0]+data[1,0]*nx+data[2,0]*nx*ny
-          f2=data[0,npts-1]+data[1,npts-1]*nx+data[2,npts-1]*nx*ny
-          if sz[0] eq 2 then begin
-            idx=where(data[2,*] ge tr_height, nverts)
-            if nverts gt 0 then begin
-               closed_line=(data[2,0] lt tr_height) and (data[2,sz[2]-1] lt tr_height)
-               verts_above=data[*,idx]
-               lm=nverts eq 1?sqrt(total([dx,dy,dz]^2)):total(sqrt(total(((((verts_above-shift(verts_above,[0,1])))[*,1:*])*([dx,dy,dz]#replicate(1,nverts-1)))^2,1)))
-               bline=interpolate(bcube,verts_above[0,*],verts_above[1,*],verts_above[2,*])
-               bm=mean(sqrt(total(bline^2,1)))
-               hit[data[0,*],data[1,*],data[2,*]]=1
-            end 
-          end    
-            if closed_line eq 1 then begin
-                if ~keyword_set(zstop) then zmax=max(data[2,*])>zmax
-                bmed[xx,yy,zz]=bm
-                length[xx,yy,zz]=lm
-                alpha[xx,yy,zz]=mean(global_alpha[xx,yy,zz])
-                curlb[xx,yy,zz]=mean(global_curlb[xx,yy,zz])
-                closed[xx,yy,zz]=1
-                foot1[xx,yy,zz]=f1
-                foot2[xx,yy,zz]=f2
-            endif else begin
-                obmed[xx,yy,zz]=bm
-                olength[xx,yy,zz]=lm
-                oalpha[xx,yy,zz]=mean(global_alpha[xx,yy,zz])
-                ocurlb[xx,yy,zz]=mean(global_curlb[xx,yy,zz])
-                open[xx,yy,zz]=1
-                ofoot1[xx,yy,zz]=f1
-                ofoot2[xx,yy,zz]=f2
-            endelse
-          skip:
-        end
-      end
-    endrep until floor(zmax) eq z
-    print,systime(/s)-t0,x,y
-    cidx=where(closed eq 1,count)
-    if count gt 0 then begin
-      self.volume->SetVertexAttributeData,'bmed',bmed[cidx]
-      self.volume->SetVertexAttributeData,'length',length[cidx]
-      self.volume->SetVertexAttributeData,'alpha',alpha[cidx]
-      self.volume->SetVertexAttributeData,'curlb',curlb[cidx]
-      self.volume->SetVertexAttributeData,'foot1',foot1[cidx]
-      self.volume->SetVertexAttributeData,'foot2',foot2[cidx]
-      self.volume->SetVertexAttributeData,'idx',cidx
-    end
-    oidx=where(open eq 1 and closed eq 0,ocount)
-    if ocount gt 0 then begin
-      self.volume->SetVertexAttributeData,'obmed',obmed[oidx]
-      self.volume->SetVertexAttributeData,'olength',olength[oidx]
-      self.volume->SetVertexAttributeData,'oalpha',oalpha[oidx]
-      self.volume->SetVertexAttributeData,'ocurlb',ocurlb[oidx]
-      self.volume->SetVertexAttributeData,'ofoot1',ofoot1[oidx]
-      self.volume->SetVertexAttributeData,'ofoot2',ofoot2[oidx]
-      self.volume->SetVertexAttributeData,'oidx',oidx
-    end
-  end
+  if ~keyword_set(compute_lines) and n_elements(bmed) ne 0 then return
+  if keyword_set(zstop) then $
+    message,'The IDL field-line tracer has been retired, so zstop is ignored. Lines are traced with the AMaFiL library.',/info
+  if n_elements(tr_height) eq 0 then tr_height_km=gx_tr_height()*gx_rsun(unit='km') $
+    else tr_height_km=tr_height*gx_rsun(unit='km')
+  box=self->BBOX()
+  ; /center_vox traces a line through every voxel center, which is what makes
+  ; length-to-start a property of that voxel. The default library mode reuses a line.
+  ; An older tracer stored per-line vectors in ROM under these names. The heating
+  ; formulas now derive them from the cubes, and a ROM tag is returned first.
+  self.volume->DropROMTags,['idx','oidx','bmed','length','foot1','foot2','length2start',$
+    'obmed','olength','ofoot1','ofoot2','olength2start','alpha','curlb','oalpha','ocurlb']
+  reduce_passed=byte(~keyword_set(center_vox))
+  ; center_vox owns reduce_passed. Other tracing keywords, such as lib_path,
+  ; are the same ones the .sav path forwards.
+  if n_elements(_extra) gt 0 then begin
+    extra=_extra
+    if tag_exist(extra,'reduce_passed') then extra=rem_tag(extra,'reduce_passed')
+    if n_tags(extra) eq 0 then void=temporary(extra)
+  endif
+  if n_elements(extra) gt 0 then gx_addlines2box,box,tr_height_km,reduce_passed=reduce_passed,_extra=extra $
+  else gx_addlines2box,box,tr_height_km,reduce_passed=reduce_passed
+  self.volume->Add2ROM,status=box.status,physLength=box.physLength,avField=box.avField,$
+    startidx=box.startidx,endidx=box.endidx
+  if tag_exist(box,'physLToStart') then if gx_l1_is_cube(box.physLToStart) then $
+    self.volume->Add2ROM,physLToStart=box.physLToStart
+  ; The active selection lives in RAM. GetHeat2VolumeFactor replaces it when
+  ; open lines are heated. A copy in ROM would stay closed-only, because ROM
+  ; is consulted before RAM.
+  ; closed is a formal keyword. A caller that passes it directly, or through
+  ; _extra from a routine that does not declare it, receives it here. IDL
+  ; removes it from _extra before this procedure runs.
+  closed=byte((box.status and 4L) eq 4L)
+  cidx=where(closed eq 1b,count)
+  if count gt 0 then self.volume->SetVertexAttributeData,'idx',cidx,/ram
+  oidx=where((box.status and 16L) eq 16L and (box.status and 4L) ne 4L,ocount)
+  if ocount gt 0 then self.volume->SetVertexAttributeData,'oidx',oidx,/ram
+  self->ComputeCurlBandAlpha
 end
 
 pro gxModel::GetCoronalModelAttributes,idx,bmed,length,open=open
@@ -614,6 +504,11 @@ pro gxModel::UpdateDef
       
       ofoot2=self->GetVertexData('ofoot2',/shader)
       if isa(ofoot2) then self.volume->SetVertexAttributeData,'ofoot2',0b,/shader
+
+      length2start=self->GetVertexData('length2start',/shader)
+      if isa(length2start) then self.volume->SetVertexAttributeData,'length2start',0b,/shader
+      olength2start=self->GetVertexData('olength2start',/shader)
+      if isa(olength2start) then self.volume->SetVertexAttributeData,'olength2start',0b,/shader
      
       if isa(idx) and $
         isa(length) and $
@@ -628,6 +523,7 @@ pro gxModel::UpdateDef
         avField[idx]=bmed
         startidx[idx]=foot1
         endidx[idx]=foot2
+        open_kept=0b
         if isa(oidx) and $
           isa(olength) and $
           isa(obmed) and $
@@ -646,9 +542,25 @@ pro gxModel::UpdateDef
               avField[oidx]=obmed[good]
               startidx[oidx]=ofoot1[good]
               endidx[oidx]=ofoot2[good]
+              open_kept=1b
             endif
         endif
         self.Volume->Add2ROM,status=status,physLength=physLength,avField=avField,startidx=startidx,endidx=endidx
+        has_l1=gx_l1_is_vector(length2start,n_elements(length))
+        has_ol1=gx_l1_is_vector(olength2start,n_elements(olength))
+        if has_l1 or has_ol1 then begin
+          ; A class with no stored distance stays non-finite. Zero would be a
+          ; real distance, at the start of a line, so a formula could not tell
+          ; the two apart.
+          physLToStart=dblarr(sx,sy,sz)
+          physLToStart[*]=!values.d_nan
+          if has_l1 then physLToStart[idx]=length2start
+          ; good is the foot filter. It is -1 when nothing matched, and it is
+          ; undefined when the feet were not stored. Use it only for the lines
+          ; that were actually kept.
+          if has_ol1 and open_kept then physLToStart[oidx]=olength2start[good]
+          self.Volume->Add2ROM,physLToStart=physLToStart
+        endif
      endif  
   endif 
   
@@ -2240,7 +2152,7 @@ pro gxModel::upgrade_combo_model,verbose=verbose
    box_vol[box2vol]=vol
    box_idx=where(box_vol ne 0)
    self.volume->SetVertexAttributeData,'idx',box_idx
-   volume_tags=['bmed','length', 'n', 'T','foot1', 'foot2']
+   volume_tags=['bmed','length','length2start', 'n', 'T','foot1', 'foot2']
      
      for k=0, n_elements(volume_tags)-1 do begin
        data=old_volume->GetVertexData(volume_tags[k])
@@ -2267,7 +2179,7 @@ pro gxModel::upgrade_combo_model,verbose=verbose
    box_vol[box2vol]=vol
    box_oidx=where(box_vol ne 0)
    self.volume->SetVertexAttributeData,'oidx',box_oidx
-   volume_tags=['obmed','olength', 'ofoot1', 'ofoot2']
+   volume_tags=['obmed','olength','olength2start', 'ofoot1', 'ofoot2']
      for k=0, n_elements(volume_tags)-1 do begin
        data=old_volume->GetVertexData(volume_tags[k])
        if isa(data) then begin
