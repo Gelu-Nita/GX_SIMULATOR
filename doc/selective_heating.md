@@ -103,4 +103,4 @@ Q = Q0 * (B/B0)^a / (L/L0)^b
 
 and, only when an `SHtable` argument is passed, multiply by `SHtable[class(foot1)-1, class(foot2)-1]`. The class numbers are the same 1–7 codes, taken from the model's chromospheric mask. The examples use the same default products as the panel, including `0.1` for umbra–umbra.
 
-If the heating formula in GX Simulator already multiplies by `mask`, pass no `SHtable` into that library, or the weight is applied a second time. With no `SHtable`, the library leaves its own `Q` unweighted.
+The `Q` in that expression is computed from the scalar `Q0` passed to the renderer (`coronaparms.Q0`). It is not the `Q` array stored by the heating panel, so a `mask` factor in the GX formula is not already part of it. Pass the matching `SHtable` when that recomputation should apply selective heating. With no `SHtable`, the library leaves this recomputed `Q` unweighted.

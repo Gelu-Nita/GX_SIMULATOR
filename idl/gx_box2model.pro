@@ -184,7 +184,10 @@ if tag_exist(box,'idx') and $
   has_ol1=tag_exist(box,'olength2start')
   if has_ol1 then has_ol1=gx_l1_is_vector(box.olength2start,n_elements(box.olength))
   if has_l1 or has_ol1 then begin
+    ; A class with no stored distance stays non-finite. Zero would be a
+    ; real distance, at the start of a line.
     physLToStart=dblarr(sx,sy,sz)
+    physLToStart[*]=!values.d_nan
     if has_l1 then physLToStart[box.idx]=box.length2start
     if has_ol1 and n_elements(oidx) gt 0 then physLToStart[oidx]=box.olength2start[good]
     volume->Add2ROM,physLToStart=physLToStart

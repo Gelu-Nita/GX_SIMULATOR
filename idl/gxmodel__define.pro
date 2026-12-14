@@ -201,19 +201,31 @@ pro gxModel::ComputeCoronalModel,compute_lines=compute_lines,zstop=zstop,closed=
   box=self->BBOX()
   ; /center_vox traces a line through every voxel center, which is what makes
   ; length-to-start a property of that voxel. The default library mode reuses a line.
+  ; An older tracer stored per-line vectors in ROM under these names. The heating
+  ; formulas now derive them from the cubes, and a ROM tag is returned first.
+  self.volume->DropROMTags,['idx','oidx','bmed','length','foot1','foot2','length2start',$
+    'obmed','olength','ofoot1','ofoot2','olength2start','alpha','curlb','oalpha','ocurlb']
   reduce_passed=byte(~keyword_set(center_vox))
-  gx_addlines2box,box,tr_height_km,reduce_passed=reduce_passed
+  ; center_vox owns reduce_passed. Other tracing keywords, such as lib_path,
+  ; are the same ones the .sav path forwards.
+  if n_elements(_extra) gt 0 then begin
+    extra=_extra
+    if tag_exist(extra,'reduce_passed') then extra=rem_tag(extra,'reduce_passed')
+    if n_tags(extra) eq 0 then void=temporary(extra)
+  endif
+  if n_elements(extra) gt 0 then gx_addlines2box,box,tr_height_km,reduce_passed=reduce_passed,_extra=extra $
+  else gx_addlines2box,box,tr_height_km,reduce_passed=reduce_passed
   self.volume->Add2ROM,status=box.status,physLength=box.physLength,avField=box.avField,$
     startidx=box.startidx,endidx=box.endidx
   if tag_exist(box,'physLToStart') then if gx_l1_is_cube(box.physLToStart) then $
     self.volume->Add2ROM,physLToStart=box.physLToStart
+  ; The active selection lives in RAM. GetHeat2VolumeFactor replaces it when
+  ; open lines are heated. A copy in ROM would stay closed-only, because ROM
+  ; is consulted before RAM.
   cidx=where((box.status and 4L) eq 4L,count)
-  if count gt 0 then begin
-    self.volume->SetVertexAttributeData,'idx',cidx
-    self.volume->Add2RAM,idx=cidx
-  endif
+  if count gt 0 then self.volume->SetVertexAttributeData,'idx',cidx,/ram
   oidx=where((box.status and 16L) eq 16L and (box.status and 4L) ne 4L,ocount)
-  if ocount gt 0 then self.volume->SetVertexAttributeData,'oidx',oidx
+  if ocount gt 0 then self.volume->SetVertexAttributeData,'oidx',oidx,/ram
   self->ComputeCurlBandAlpha
 end
 
@@ -531,7 +543,11 @@ pro gxModel::UpdateDef
         has_l1=gx_l1_is_vector(length2start,n_elements(length))
         has_ol1=gx_l1_is_vector(olength2start,n_elements(olength))
         if has_l1 or has_ol1 then begin
+          ; A class with no stored distance stays non-finite. Zero would be a
+          ; real distance, at the start of a line, so a formula could not tell
+          ; the two apart.
           physLToStart=dblarr(sx,sy,sz)
+          physLToStart[*]=!values.d_nan
           if has_l1 then physLToStart[idx]=length2start
           if has_ol1 and n_elements(oidx) gt 0 then physLToStart[oidx]=olength2start[good]
           self.Volume->Add2ROM,physLToStart=physLToStart

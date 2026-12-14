@@ -9,5 +9,9 @@ function gx_heating_bind_l1, formula, raw, idx, n_idx, closed, vol, l1
   vol[idx]=raw
   l1=gx_rsun()*(vol[n_idx])[closed]
   vol=temporary(saved)
+  ; A non-finite distance is a voxel class that was never stored. Zero is a
+  ; real position, at the start of the line, so it is not used as that marker.
+  if n_elements(l1) eq 0 then return,0
+  if total(finite(l1)) ne n_elements(l1) then return,0
   return,1
 end

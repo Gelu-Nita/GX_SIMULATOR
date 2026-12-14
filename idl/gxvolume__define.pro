@@ -370,14 +370,21 @@ pro gxVolume::GetLoopsGeometry,b=b,length=length,tilt=tilt,expansion=expansion,b
     ; by this average so the two feet cannot cancel.
     tilt=(tilt[foot1]+tilt[foot2])/2
   endif
-  ; L1: distance along the line from its start foot to this voxel, in the same
+  ; L1: distance along the line from its start to this voxel, in the same
   ; units as length. Not a footpoint average and not halved. Left undefined
-  ; when the model has no length-to-start cube. The heating formula multiplies
-  ; the returned value by gx_rsun() and does not divide by 2.
+  ; when this selection has no finite distance for every voxel. The heating
+  ; formula multiplies the returned value by gx_rsun() and does not divide by 2.
+  ; A vector stored directly in ROM is used when it matches the selection.
+  ; Otherwise the length-to-start cube is sliced. A non-finite entry marks a
+  ; voxel class whose distance was never stored.
   if arg_present(l1) then begin
+    self->GetVertexAttributeData,'length2start',l1
     rom=self->GetROM()
-    if ptr_valid(rom) then if tag_exist(*rom,'physLToStart') then $
-      if gx_l1_is_cube((*rom).physLToStart) then self->GetVertexAttributeData,'length2start',l1
+    cube_ok=0b
+    if ptr_valid(rom) then if tag_exist(*rom,'physLToStart') then cube_ok=gx_l1_is_cube((*rom).physLToStart)
+    if cube_ok then if n_elements(idx) gt 0 then if ~gx_l1_is_vector(l1,n_elements(idx)) then l1=(*rom).physLToStart[idx]
+    if ~gx_l1_is_vector(l1,n_elements(idx)) then l1=!null $
+    else if total(finite(l1)) ne n_elements(l1) then l1=!null
   endif
 end
 
@@ -387,13 +394,13 @@ function gxVolume::SetQ,q_formula,quiet=quiet
   if n_elements(undo) eq 0 then undo=q_default
   undo=string(undo)
   if n_elements(q_formula) eq 0 then q_formula=q_default else q_formula=string(q_formula)
+  self->GetVertexAttributeData,'Q',savedQ
+  had_oldq=n_elements(savedQ) gt 0
   catch, error_stat
   if error_stat ne 0 then begin
     catch, /cancel
     if ~keyword_set(quiet) then answ= dialog_message(/INFO, ['Q formula error: '+!ERROR_STATE.MSG,'Rolling it back to: '+undo])
-    q_formula=undo
-    result=execute('newQ='+q_formula)
-    goto,skip
+    goto,restore
   end
   self->GetVertexAttributeData,'q0_coeff',q
   if n_elements(q) eq 0 then begin
@@ -430,9 +437,7 @@ function gxVolume::SetQ,q_formula,quiet=quiet
   if uses_l1 then begin
     if n_elements(L1) ne n_elements(L) then begin
       if ~keyword_set(quiet) then answ=dialog_message(/error,'L1 is not available for this model. Length-to-start is stored only when field lines were computed with the current library. The formula was not changed.')
-      q_formula=undo
-      result=execute('newQ='+q_formula)
-      goto,skip
+      goto,restore
     endif
     ; Distance from the line start, in cm. Not divided by 2.
     L1=gx_rsun()*L1
@@ -440,18 +445,40 @@ function gxVolume::SetQ,q_formula,quiet=quiet
   result=execute('newQ='+q_formula)
   if result eq  0 then begin
     if ~keyword_set(quiet) then answ= dialog_message(/error, 'Q formula error: '+!ERROR_STATE.MSG+' . Requested change undone!' )
-    q_formula=undo
-    if (n_elements(oldQ) ne 0) then newqQ=oldQ else  result=execute('newQ='+q_formula)
+    goto,restore
   endif
   if n_elements(newQ) ne n_elements(L) then begin
     if ~keyword_set(quiet) then answ= dialog_message(/error, 'Q formula error: Expression returns unexpected array size. Requested change undone!')
-    q_formula=undo
-    result=execute('newQ='+q_formula)
+    goto,restore
   endif
+  goto,skip
+  restore:
+  ; Put back the previous formula. Re-executing it can fail when the rejected
+  ; text did not bind a symbol the previous text uses, so keep the Q that was
+  ; already evaluated when it still matches this selection.
+  q_formula=undo
+  use_saved=0b
+  if had_oldq then if n_elements(L) eq 0 then use_saved=1b
+  if had_oldq then if n_elements(savedQ) eq n_elements(L) then use_saved=1b
+  if use_saved then newQ=savedQ else begin
+    undo_l1=gx_formula_uses_l1(q_formula)
+    match=str_match(strlowcase(q_formula),['tilt','gamma','bv'],count=undo_count)
+    if undo_count gt 0 and n_elements(tilt) eq 0 then begin
+      if undo_l1 then self->GetLoopsGeometry,b=b,tilt=tilt,expansion=gamma,bv=bv,l1=l1 $
+      else self->GetLoopsGeometry,b=b,tilt=tilt,expansion=gamma,bv=bv
+    endif else if undo_l1 and n_elements(L) gt 0 and n_elements(L1) ne n_elements(L) then self->GetLoopsGeometry,l1=l1
+    if undo_l1 and n_elements(L) gt 0 and n_elements(l1) eq n_elements(L) and n_elements(L1) ne n_elements(L) then L1=gx_rsun()*l1
+    result=execute('newQ='+q_formula)
+    if (result eq 0) or (n_elements(newQ) ne n_elements(L)) then if had_oldq then newQ=savedQ
+  endelse
   skip:
+  if n_elements(newQ) eq 0 and had_oldq then newQ=savedQ
+  if n_elements(oldQ) eq 0 and had_oldq then oldQ=savedQ
   self->SetVertexAttributeData,'q_formula',q_formula
   self->SetVertexAttributeData,'Q',newQ,/ram
-  flags=self->setflags(newNT=total(abs(minmax(oldq-newq))) ne 0)
+  if n_elements(oldQ) gt 0 and n_elements(newQ) gt 0 then $
+    flags=self->setflags(newNT=total(abs(minmax(oldq-newq))) ne 0) $
+  else flags=self->setflags(newNT=0)
   if flags.newNT then self->PlotModelAttributes
   return,q_formula
 end
@@ -462,14 +489,14 @@ function gxVolume::SetQ0,q0_formula,q_formula=q_formula,quiet=quiet
   if n_elements(undo) eq 0 then undo=q0_default
   undo=string(undo)
   if n_elements(q0_formula) eq 0 then q0_formula=q0_default else q0_formula=string(q0_formula)
+  self->GetVertexAttributeData,'Q0',savedQ0
+  had_oldq0=n_elements(savedQ0) gt 0
   
   catch, error_stat
   if error_stat ne 0 then begin
     catch, /cancel
     if ~keyword_set(quiet) then answ= dialog_message(/INFO, ['Q0 formula error: '+!ERROR_STATE.MSG,'Rolling it back to: '+undo])
-    q0_formula=undo
-    result=execute('q0='+q0_formula)
-    goto,skip
+    goto,restore
   end
   self->GetVertexAttributeData,'q0_coeff',q
   if n_elements(q) eq 0 then begin
@@ -488,19 +515,31 @@ function gxVolume::SetQ0,q0_formula,q_formula=q_formula,quiet=quiet
   if uses_l1 then begin
     if n_elements(L1) ne n_elements(L) then begin
       if ~keyword_set(quiet) then answ=dialog_message(/INFO,['L1 is not available for this model. Length-to-start is stored only when field lines were computed with the current library.','Rolling the Q0 formula back to: ',undo])
-      q0_formula=undo
-      result=execute('q0='+q0_formula)
-      goto,skip
+      goto,restore
     endif
     L1=gx_rsun()*L1
   endif
   result=execute('q0='+q0_formula)
   if result eq  0 then begin
     if ~keyword_set(quiet) then answ= dialog_message(/INFO, ['Q0 formula error: '+!ERROR_STATE.MSG,'Rolling it back to: ',undo])
-    q0_formula=undo
-    result=execute('q0='+q0_formula)
+    goto,restore
   endif
+  goto,skip
+  restore:
+  ; Keep the Q0 already evaluated for the previous formula when re-executing
+  ; that formula would need a symbol this attempt did not bind.
+  q0_formula=undo
+  if had_oldq0 then Q0=savedQ0 else begin
+    undo_l1=gx_formula_uses_l1(q0_formula)
+    if undo_l1 and n_elements(L) gt 0 and n_elements(L1) ne n_elements(L) then begin
+      self->GetLoopsGeometry,l1=l1
+      if n_elements(l1) eq n_elements(L) then L1=gx_rsun()*l1
+    endif
+    result=execute('q0='+q0_formula)
+    if result eq 0 and had_oldq0 then Q0=savedQ0
+  endelse
   skip:
+  if n_elements(Q0) eq 0 and had_oldq0 then Q0=savedQ0
   self->SetVertexAttributeData,'q0_formula',q0_formula
   self->SetVertexAttributeData,'Q0',Q0
   self->GetVertexAttributeData,'q_formula',q_formula
@@ -1571,6 +1610,27 @@ end
 
 pro gxVolume::Add2ROM,replaced=replaced,_extra=_extra
   self.ROM=gx_add2pointer(self.ROM,replaced=replaced,_extra=_extra)
+end
+
+pro gxVolume::DropROMTags,names
+  ; Remove named ROM tags. GetVertexAttributeData returns a ROM tag before
+  ; the cube derived from the same quantity, so a per-line vector left by an
+  ; older tracer hides the cubes installed by a new trace.
+  if ~ptr_valid(self.rom) then return
+  if n_elements(names) eq 0 then return
+  data=*self.rom
+  if size(data,/tname) ne 'STRUCT' then return
+  dropped=0b
+  for i=0,n_elements(names)-1 do begin
+    if tag_exist(data,names[i]) then begin
+      data=rem_tag(data,names[i])
+      dropped=1b
+    endif
+  endfor
+  if dropped then begin
+    ptr_free,self.rom
+    if size(data,/tname) eq 'STRUCT' then if n_tags(data) gt 0 then self.rom=ptr_new(data)
+  endif
 end
 
 
