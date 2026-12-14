@@ -337,18 +337,48 @@ pro gxVolume::DisplayModelStatistics,data
      widget_control,widget_info(wParent,find_by_uname='GXMODEL:sdev'),set_value=sdev
 end
 
-pro gxVolume::GetLoopsGeometry,tilt=tilt,expansion=expansion,idx=idx
+pro gxVolume::GetLoopsGeometry,b=b,length=length,tilt=tilt,expansion=expansion,bv=bv,l1=l1,idx=idx
+  ; Geometry of the closed line through each voxel. foot1 and foot2 are that
+  ; line's start and end voxel indices. A voxel receives the line assigned to
+  ; it, not a measurement made only where the line crosses the voxel.
+  ; B is the total field averaged along the line. length is the full
+  ; chromosphere-to-chromosphere length, in the stored units. A heating
+  ; formula halves length and converts it to cm. tilt, gamma, and Bv are
+  ; fixed by the two chromospheric ends. L1 is this voxel's own distance
+  ; from the start of that line.
   self->GetVertexAttributeData,'idx',idx
-  self->GetVertexAttributeData,'bmed',B
-  self->GetVertexAttributeData,'foot1',foot1
-  self->GetVertexAttributeData,'foot2',foot2
-  self->GetVertexAttributeData,'Bx',bx
-  self->GetVertexAttributeData,'By',by
-  self->GetVertexAttributeData,'Bz',bz
-  absB=sqrt(temporary(bx)^2+temporary(by)^2+bz^2)
-  tilt=abs(temporary(bz))/absB
-  expansion=(absB[foot1]+absB[foot2])/B/2
-  tilt=(tilt[foot1]+tilt[foot2])/2
+  ; B: line-averaged total field <B>, in the units of the box field.
+  ; length: stored full length. Not halved and not converted to cm here.
+  need_feet=arg_present(tilt) or arg_present(expansion) or arg_present(bv)
+  if arg_present(b) or need_feet then self->GetVertexAttributeData,'bmed',b
+  if arg_present(length) then self->GetVertexAttributeData,'length',length
+  if need_feet then begin
+    self->GetVertexAttributeData,'foot1',foot1
+    self->GetVertexAttributeData,'foot2',foot2
+    self->GetVertexAttributeData,'Bx',bx
+    self->GetVertexAttributeData,'By',by
+    self->GetVertexAttributeData,'Bz',bz
+    ; Bv: average vertical field at the two feet, 0.5*(|Bz1|+|Bz2|). A heating
+    ; formula sees this as Bv. Bz is read here because the next statements consume it.
+    bv=(abs(bz[foot1])+abs(bz[foot2]))/2
+    absB=sqrt(temporary(bx)^2+temporary(by)^2+bz^2)
+    ; |cos theta| at each voxel. theta is the angle between B and the vertical.
+    tilt=abs(temporary(bz))/absB
+    ; Expansion factor, 0.5*(|B1|+|B2|)/<B>. A heating formula sees this as gamma.
+    expansion=(absB[foot1]+absB[foot2])/B/2
+    ; tilt: average |cos theta| at the two feet. The per-voxel values are replaced
+    ; by this average so the two feet cannot cancel.
+    tilt=(tilt[foot1]+tilt[foot2])/2
+  endif
+  ; L1: distance along the line from its start foot to this voxel, in the same
+  ; units as length. Not a footpoint average and not halved. Left undefined
+  ; when the model has no length-to-start cube. The heating formula multiplies
+  ; the returned value by gx_rsun() and does not divide by 2.
+  if arg_present(l1) then begin
+    rom=self->GetROM()
+    if ptr_valid(rom) then if tag_exist(*rom,'physLToStart') then $
+      if gx_l1_is_cube((*rom).physLToStart) then self->GetVertexAttributeData,'length2start',l1
+  endif
 end
 
 function gxVolume::SetQ,q_formula,quiet=quiet
@@ -375,27 +405,36 @@ function gxVolume::SetQ,q_formula,quiet=quiet
   curlb=(self->GetVertexData('curlb'))[idx]
   self->GetVertexAttributeData,'Q0',Q0
   self->GetVertexAttributeData,'Q',oldQ
-  self->GetVertexAttributeData,'bmed',B
-  self->GetVertexAttributeData,'length',L
   self->GetVertexAttributeData,'dz',dz
-  match=str_match(q_formula,['tilt','gamma'],count=count)
-  if count gt 0 then self->GetLoopsGeometry,tilt=tilt,expansion=gamma
+  ; B, the stored length, tilt, gamma, Bv, and L1 all come from the loop
+  ; geometry. tilt is |cos theta| at the feet, gamma is the expansion factor,
+  ; and Bv is the average vertical field at the feet. L1 is requested when
+  ; the formula names it. The formula text is matched without regard to case.
+  uses_l1=gx_formula_uses_l1(q_formula)
+  match=str_match(strlowcase(q_formula),['tilt','gamma','bv'],count=count)
+  if count gt 0 and uses_l1 then self->GetLoopsGeometry,b=b,length=l,tilt=tilt,expansion=gamma,bv=bv,l1=l1 $
+  else if count gt 0 then self->GetLoopsGeometry,b=b,length=l,tilt=tilt,expansion=gamma,bv=bv $
+  else if uses_l1 then self->GetLoopsGeometry,b=b,length=l,l1=l1 $
+  else self->GetLoopsGeometry,b=b,length=l
   default,oldQ,L*0
   ;TO BE REVISITED!!!
   if n_elements(dz) gt 0 then dz=max(dz) else dz=self.zcoord_conv[1]
   short_idx=where(L lt dz,short_count)
   if short_count gt 0 then L[short_idx]=0
   ;!!!!!!!!!!!!!!!!!!
+  ; The stored length is the full chromosphere-to-chromosphere length.
+  ; L in the formula is that length halved, in cm, so a formula that means
+  ; the full length must use 2*L. L1, when the formula uses it, is the
+  ; distance from the line start in cm and is not halved.
   l=gx_rsun()*l/2
-  if gx_formula_uses_l1(q_formula) then begin
-    self->GetVertexAttributeData,'length2start',L1
+  if uses_l1 then begin
     if n_elements(L1) ne n_elements(L) then begin
       if ~keyword_set(quiet) then answ=dialog_message(/error,'L1 is not available for this model. Length-to-start is stored only when field lines were computed with the current library. The formula was not changed.')
       q_formula=undo
       result=execute('newQ='+q_formula)
       goto,skip
     endif
-    ; L is the loop half-length in cm. L1 is the distance from the line start, in cm.
+    ; Distance from the line start, in cm. Not divided by 2.
     L1=gx_rsun()*L1
   endif
   result=execute('newQ='+q_formula)
@@ -438,14 +477,15 @@ function gxVolume::SetQ0,q0_formula,q_formula=q_formula,quiet=quiet
     self->SetVertexAttributeData,'q0_coeff',q
   end
   mask=self->GetHeat2VolumeFactor(idx=idx)
-  self->GetVertexAttributeData,'bmed',B
-  self->GetVertexAttributeData,'length',L
   alpha=(self->GetVertexData('alpha'))[idx] 
-  curlb=(self->GetVertexData('curlb'))[idx]  
+  curlb=(self->GetVertexData('curlb'))[idx]
+  ; Same loop geometry as SetQ. The q0 formula receives B, the stored length,
+  ; and L1 when it names L1. It does not receive tilt, gamma, or Bv.
+  uses_l1=gx_formula_uses_l1(q0_formula)
+  if uses_l1 then self->GetLoopsGeometry,b=b,length=l,l1=l1 else self->GetLoopsGeometry,b=b,length=l
 
   l=gx_rsun()*l/2
-  if gx_formula_uses_l1(q0_formula) then begin
-    self->GetVertexAttributeData,'length2start',L1
+  if uses_l1 then begin
     if n_elements(L1) ne n_elements(L) then begin
       if ~keyword_set(quiet) then answ=dialog_message(/INFO,['L1 is not available for this model. Length-to-start is stored only when field lines were computed with the current library.','Rolling the Q0 formula back to: ',undo])
       q0_formula=undo

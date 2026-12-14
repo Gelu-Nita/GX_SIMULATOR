@@ -167,7 +167,7 @@ The default  `.NAS.sav` filename extension indicates that the file contains and 
 
 ### 5. Adding coronal heating parameters to the magnetic field model
 
-As described bin [Nita et al. 2018](https://doi.org/10.3847/1538-4357/aaa4bf), the current version of  the *GX Simulator* may add on top of the magnetic model a coronal heating model parametrized for each volume element in terms of the length *L* of a magnetic field intersecting it and the averaged total magnetic field *B* computed along such field line. At this stage of the model production pipeline, these parameters are computed for every voxel in the volume. 
+As described bin [Nita et al. 2018](https://doi.org/10.3847/1538-4357/aaa4bf), the current version of  the *GX Simulator* may add on top of the magnetic model a coronal heating model parametrized for each volume element in terms of the length *L* of a magnetic field intersecting it and the averaged total magnetic field *B* computed along such field line. At this stage of the model production pipeline, these parameters are computed for every voxel in the volume. The conventions of the heating formulas that use those parameters are in [EBTEL heating formulas](ebtel_heating_formulas.md). 
 
 ```markdown
 NOTE: Depending on the box size and the computer capablilities, this stage may be the most time consuming step of the model creation pipeline.
