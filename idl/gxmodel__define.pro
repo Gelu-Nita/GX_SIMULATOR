@@ -523,6 +523,7 @@ pro gxModel::UpdateDef
         avField[idx]=bmed
         startidx[idx]=foot1
         endidx[idx]=foot2
+        open_kept=0b
         if isa(oidx) and $
           isa(olength) and $
           isa(obmed) and $
@@ -541,6 +542,7 @@ pro gxModel::UpdateDef
               avField[oidx]=obmed[good]
               startidx[oidx]=ofoot1[good]
               endidx[oidx]=ofoot2[good]
+              open_kept=1b
             endif
         endif
         self.Volume->Add2ROM,status=status,physLength=physLength,avField=avField,startidx=startidx,endidx=endidx
@@ -553,7 +555,10 @@ pro gxModel::UpdateDef
           physLToStart=dblarr(sx,sy,sz)
           physLToStart[*]=!values.d_nan
           if has_l1 then physLToStart[idx]=length2start
-          if has_ol1 and n_elements(oidx) gt 0 then physLToStart[oidx]=olength2start[good]
+          ; good is the foot filter. It is -1 when nothing matched, and it is
+          ; undefined when the feet were not stored. Use it only for the lines
+          ; that were actually kept.
+          if has_ol1 and open_kept then physLToStart[oidx]=olength2start[good]
           self.Volume->Add2ROM,physLToStart=physLToStart
         endif
      endif  

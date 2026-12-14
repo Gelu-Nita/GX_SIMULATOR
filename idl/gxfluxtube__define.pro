@@ -455,7 +455,9 @@ PRO gxFluxTube::SelectThermalModel,usedem=usedem
     q_formula=string(q_formula)
 
     self.base->GetVertexAttributeData,'Q',q
-    if n_elements(q0) eq 0 then begin
+    ; The rate is missing when Q itself is absent. Testing q0 skipped the
+    ; formula whenever Q0 had already been stored, including by the block above.
+    if n_elements(q) eq 0 then begin
       volume->GetVertexAttributeData,'length2start',l1raw
       if gx_heating_bind_l1(q_formula,l1raw,idx,n_idx,closed,vol,L1) then begin
         result=execute('q='+q_formula)
