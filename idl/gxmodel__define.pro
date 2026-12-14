@@ -222,7 +222,11 @@ pro gxModel::ComputeCoronalModel,compute_lines=compute_lines,zstop=zstop,closed=
   ; The active selection lives in RAM. GetHeat2VolumeFactor replaces it when
   ; open lines are heated. A copy in ROM would stay closed-only, because ROM
   ; is consulted before RAM.
-  cidx=where((box.status and 4L) eq 4L,count)
+  ; closed is a formal keyword. A caller that passes it directly, or through
+  ; _extra from a routine that does not declare it, receives it here. IDL
+  ; removes it from _extra before this procedure runs.
+  closed=byte((box.status and 4L) eq 4L)
+  cidx=where(closed eq 1b,count)
   if count gt 0 then self.volume->SetVertexAttributeData,'idx',cidx,/ram
   oidx=where((box.status and 16L) eq 16L and (box.status and 4L) ne 4L,ocount)
   if ocount gt 0 then self.volume->SetVertexAttributeData,'oidx',oidx,/ram

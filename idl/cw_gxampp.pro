@@ -125,6 +125,7 @@ pro gxampp::CreatePanel,xsize=xsize,ysize=ysize
    keys2=['/potential_only','/use_potential','/nlfff_only','/center_vox','/generic_only']
    for i=0,n_elements(keywords2)-1 do begin
      wKeyword=widget_button(wbase2,value=keywords2[i],uname=keys2[i])
+     if keys2[i] eq '/center_vox' then widget_control,wKeyword,set_button=1
    endfor                
    wScript=widget_text(wControlBase,scr_xsize=scr_xsize,ysize=3,$
     value='',uvalue=[keys1,keys2],/scroll,uname='script',/wrap)
@@ -325,21 +326,23 @@ function gxampp::HandleEvent, event
                         keys=['/use_potential','/nlfff_only','/center_vox','/generic_only']
                         for k=0, n_elements(keys)-1 do begin
                           wKey=widget_info(self.wIDBase,find_by_uname=keys[k])
-                          widget_control,wKey,set_button=0,sensitive=~event.select
+                          ; Line tracing is not reached in this mode. Turning the
+                          ; mode off restores center-voxel tracing, the reproducible default.
+                          if keys[k] eq '/center_vox' then $
+                            widget_control,wKey,set_button=event.select eq 0,sensitive=event.select eq 0 $
+                          else widget_control,wKey,set_button=0,sensitive=~event.select
                         endfor
       end
     '/use_potential': begin
-                      keys=['/center_vox','/generic_only']
-                      for k=0, n_elements(keys)-1 do begin
-                        widget_control,widget_info(self.wIDBase,find_by_uname=keys[k]),set_button=0,sensitive=1
-                      endfor
-                        widget_control,widget_info(self.wIDBase,find_by_uname='/nlfff_only'),set_button=0,sensitive=~event.select
+                      widget_control,widget_info(self.wIDBase,find_by_uname='/center_vox'),set_button=1,sensitive=1
+                      widget_control,widget_info(self.wIDBase,find_by_uname='/generic_only'),set_button=0,sensitive=1
+                      widget_control,widget_info(self.wIDBase,find_by_uname='/nlfff_only'),set_button=0,sensitive=~event.select
                       end
     '/nlfff_only':begin
-                 keys=['/center_vox','/generic_only']
-                 for k=0, n_elements(keys)-1 do begin
-                   widget_control,widget_info(self.wIDBase,find_by_uname=keys[k]),set_button=0,sensitive=~event.select
-                 endfor
+                 widget_control,widget_info(self.wIDBase,find_by_uname='/center_vox'),$
+                   set_button=event.select eq 0,sensitive=event.select eq 0
+                 widget_control,widget_info(self.wIDBase,find_by_uname='/generic_only'),$
+                   set_button=0,sensitive=~event.select
                  end                  
     else:
   endcase
@@ -442,7 +445,9 @@ pro gxampp::GenerateScript,script=script,test=test
    for k=0, n_elements(keywords)-1 do begin
     wKey=widget_info(self.wBase,find_by_uname=keywords[k])
     if widget_valid(wKey) then begin
-      if widget_info(wKey,/button_set) then script+=', '+keywords[k]
+      if keywords[k] eq '/center_vox' then $
+        script+=widget_info(wKey,/button_set)?', /center_vox':', center_vox=0' $
+      else if widget_info(wKey,/button_set) then script+=', '+keywords[k]
     endif
    endfor
  script+=", tmp_dir= '"+self.tmp_dir+"'"

@@ -464,10 +464,13 @@ function gxVolume::SetQ,q_formula,quiet=quiet
     undo_l1=gx_formula_uses_l1(q_formula)
     match=str_match(strlowcase(q_formula),['tilt','gamma','bv'],count=undo_count)
     if undo_count gt 0 and n_elements(tilt) eq 0 then begin
-      if undo_l1 then self->GetLoopsGeometry,b=b,tilt=tilt,expansion=gamma,bv=bv,l1=l1 $
+      if undo_l1 then self->GetLoopsGeometry,b=b,tilt=tilt,expansion=gamma,bv=bv,l1=l1_raw $
       else self->GetLoopsGeometry,b=b,tilt=tilt,expansion=gamma,bv=bv
-    endif else if undo_l1 and n_elements(L) gt 0 and n_elements(L1) ne n_elements(L) then self->GetLoopsGeometry,l1=l1
-    if undo_l1 and n_elements(L) gt 0 and n_elements(l1) eq n_elements(L) and n_elements(L1) ne n_elements(L) then L1=gx_rsun()*l1
+    endif else if undo_l1 and n_elements(L) gt 0 and n_elements(L1) ne n_elements(L) then $
+      self->GetLoopsGeometry,l1=l1_raw
+    ; l1 and L1 are the same IDL name. The raw distance is kept under another
+    ; name so the conversion to centimeters can still be applied.
+    if undo_l1 and n_elements(L) gt 0 and n_elements(l1_raw) eq n_elements(L) then L1=gx_rsun()*l1_raw
     result=execute('newQ='+q_formula)
     if (result eq 0) or (n_elements(newQ) ne n_elements(L)) then if had_oldq then newQ=savedQ
   endelse
@@ -532,8 +535,8 @@ function gxVolume::SetQ0,q0_formula,q_formula=q_formula,quiet=quiet
   if had_oldq0 then Q0=savedQ0 else begin
     undo_l1=gx_formula_uses_l1(q0_formula)
     if undo_l1 and n_elements(L) gt 0 and n_elements(L1) ne n_elements(L) then begin
-      self->GetLoopsGeometry,l1=l1
-      if n_elements(l1) eq n_elements(L) then L1=gx_rsun()*l1
+      self->GetLoopsGeometry,l1=l1_raw
+      if n_elements(l1_raw) eq n_elements(L) then L1=gx_rsun()*l1_raw
     endif
     result=execute('q0='+q0_formula)
     if result eq 0 and had_oldq0 then Q0=savedQ0

@@ -32,12 +32,13 @@
 ; /sfq: to use SFQ disambiguation
 ; /old_combo_format: to generate combo models using the format used before May 2020 (for testing purposes)
 ;_extra keywords that may be used when computing the coronal magnetic field lines properties
-;   reduce_passed=0; computes lines that pass exactly through the center of each volume voxel (more computationally intensive)
+;   reduce_passed=0; computes lines that pass exactly through the center of each volume voxel. This is the default.
 ;   reduce_passed=1; marks as already passed all voxels intersected by some closed field line
 ;   reduce_passed=2; marks as already passed all voxels intersected by some open field line
 ;   reduce_passed=3; marks as already passed all voxels intersected by a closed or open field line
-;   /center vox: the same as reduce_passed=0: use this keyword to compute lines that pass exactly through the center of each volume voxel (more computationaly intensive)
-;   as opposed to the faster option (default on Unix/LINUX), which assigns the same <B>-L properties to all voxels crossed by an already computed field line
+;   /center_vox: the same as reduce_passed=0. Each voxel receives the line through its own center, so a repeated run gives the same lines.
+;   center_vox=0 selects the shared-line trace. The first line to reach a voxel keeps it, so that result is not reproducible.
+;   An explicit reduce_passed is used when center_vox is not supplied.
 
 pro gx_fov2box,time, center_arcsec=center_arcsec, size_pix=size_pix, dx_km=dx_km, out_dir = out_dir, tmp_dir = tmp_dir,$
                         empty_box_only=empty_box_only,save_empty_box=save_empty_box,potential_only=potential_only,$
@@ -251,7 +252,8 @@ pro gx_fov2box,time, center_arcsec=center_arcsec, size_pix=size_pix, dx_km=dx_km
   gx_message,'Computing field lines for each voxel in the model..', wConsole
   default,tr_height_km,1000
   tr_height_sunradius=tr_height_km/(gx_rsun(unit='km'))
-  reduce_passed=1b
+  ; Center-voxel tracing is the default. It is the reproducible line assignment.
+  reduce_passed=0b
   if size(_extra,/tname) eq 'STRUCT' then begin
     if tag_exist(_extra,'center_vox') then begin
       reduce_passed=byte(~keyword_set(_extra.center_vox))
