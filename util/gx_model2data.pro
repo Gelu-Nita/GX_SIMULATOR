@@ -16,7 +16,7 @@ pro gx_model2data,font=font
   endif else begin
     if scr[0] lt 3200 then !defaults.font='' else !defaults.font=''
   endelse
-  tlb=widget_base(title='gx_model2data',/column,$
+  tlb=widget_base(title='gx_model2data '+gx_version(),/column,$
     mbar=mbar, /tlb_size_events, $
     /tlb_kill)
   wgx2data=cw_gx2data(tlb)

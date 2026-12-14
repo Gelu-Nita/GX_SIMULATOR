@@ -60,7 +60,7 @@ file=GETENV('IDL_TMPDIR')+GETENV('USER')+'GX_Simulator.log'
     end
   end
   close,lun
- mainbase=widget_base(title='GX Explorer',mbar=mbar,/column,UNAME='MAINBASE');,/TLB_KILL_REQUEST_EVENTS)
+ mainbase=widget_base(title='GX Explorer '+gx_version(),mbar=mbar,/column,UNAME='MAINBASE');,/TLB_KILL_REQUEST_EVENTS)
  statebase=widget_base(mainbase,/row,uname='STATEBASE')
  imgBase=widget_base(statebase)
  viewBase=widget_base(statebase) 

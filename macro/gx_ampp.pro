@@ -16,7 +16,7 @@ pro gx_ampp,wgxampp,font=font,_extra=_extra
   endif else begin
     if scr[0] lt 3200 then !defaults.font='' else !defaults.font=''
   endelse
-  tlb=widget_base(title='GX Automatic Production Pipeline Interface',/column,$
+  tlb=widget_base(title='GX Automatic Model Production Pipeline Interface '+gx_version(),/column,$
     mbar=mbar, /tlb_size_events, $
     /tlb_kill,uname='gx_ampp')
   wgxampp=cw_gxampp(tlb,_extra=_extra)

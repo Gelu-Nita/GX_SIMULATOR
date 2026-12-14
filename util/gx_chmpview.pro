@@ -47,7 +47,7 @@ PRO gx_chmpview, _extra=_extra
   gx_setfonts, font=font
   subdirectory=['resource', 'bitmaps']
   ; Create the main widget base for the CHMP Results Viewer with a menu bar
-  tlb = WIDGET_BASE(TITLE='CHMP Results Viewer', /COLUMN, $
+  tlb = WIDGET_BASE(TITLE='CHMP Results Viewer '+gx_version(), /COLUMN, $
     MBAR=mbar, /TLB_SIZE_EVENTS, $
     /TLB_KILL_REQUEST_EVENTS, UNAME='gx_chmpview')
 

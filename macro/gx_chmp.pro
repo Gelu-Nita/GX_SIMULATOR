@@ -36,7 +36,7 @@ pro gxchmpTimerCallback,id,tlb
 
 pro gx_chmp,wgxchmp,fresh=fresh,font=font,_extra=_extra
   gx_setfonts,font=font
-  tlb=widget_base(title='EBTEL Coronal Heating Model Parameter Automatic Search Interface',/column,$
+  tlb=widget_base(title='EBTEL Coronal Heating Model Parameter Automatic Search Interface '+gx_version(),/column,$
     mbar=mbar, /tlb_size_events, $
     /tlb_kill_request_events,uname='gx_chmp')
   inifile = curdir() + path_sep() + 'gxchmp.ini'
